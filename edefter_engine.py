@@ -179,12 +179,72 @@ def dosyalari_yukle(dosyalar: list) -> pd.DataFrame:
     for col in SUTUNLAR:
         if col not in df.columns:
             df[col] = "" if col not in ("Borc", "Alacak") else 0.0
-    df["Hesap Kodu"] = df["Hesap Kodu"].fillna("").astype(str)
-    df["Ana Hesap"] = df["Ana Hesap"].fillna("").astype(str)
-    df["Aciklama"] = df["Aciklama"].fillna("").astype(str)
+    df["Hesap Kodu"] = df["Hesap Kodu"].fillna("").astype(str).str.strip()
+    df["Ana Hesap"] = df["Ana Hesap"].fillna("").astype(str).str.strip()
+    df["Hesap Adi"] = df["Hesap Adi"].fillna("").astype(str).str.strip()
+    df["Aciklama"] = df["Aciklama"].fillna("").astype(str).str.strip()
     df["Borc"] = pd.to_numeric(df["Borc"], errors="coerce").fillna(0.0)
     df["Alacak"] = pd.to_numeric(df["Alacak"], errors="coerce").fillna(0.0)
     return df
+
+
+def hesap_analizi_hazirla(df: pd.DataFrame, hesap_onekleri: list[str] | None = None) -> dict:
+    if df.empty:
+        return {
+            "satir_sayisi": 0,
+            "borc": 0.0,
+            "alacak": 0.0,
+            "net": 0.0,
+            "hesap_tablosu": pd.DataFrame(),
+            "aciklama_tablosu": pd.DataFrame(),
+        }
+
+    alt_df = df.copy()
+    if hesap_onekleri:
+        onek_temiz = [k.strip() for k in hesap_onekleri if k.strip()]
+        mask = pd.Series(False, index=alt_df.index)
+        for onek in onek_temiz:
+            mask = mask | alt_df["Hesap Kodu"].str.startswith(onek, na=False) | alt_df["Ana Hesap"].str.startswith(onek, na=False)
+        alt_df = alt_df[mask].copy()
+
+    if alt_df.empty:
+        return {
+            "satir_sayisi": 0,
+            "borc": 0.0,
+            "alacak": 0.0,
+            "net": 0.0,
+            "hesap_tablosu": pd.DataFrame(),
+            "aciklama_tablosu": pd.DataFrame(),
+        }
+
+    alt_df["Net"] = alt_df["Borc"] - alt_df["Alacak"]
+    alt_df["Tam Aciklama"] = alt_df["Aciklama"].apply(lambda x: x if x else "Aciklama Yazilmamis")
+
+    hesap_ozet = (
+        alt_df.groupby(["Hesap Kodu", "Hesap Adi"], dropna=False, as_index=False)[["Borc", "Alacak", "Net"]]
+        .sum()
+        .sort_values("Borc", ascending=False)
+        .reset_index(drop=True)
+    )
+    hesap_ozet["Bakiye Yonu"] = hesap_ozet["Net"].apply(
+        lambda x: "Borc" if x > 0.005 else ("Alacak" if x < -0.005 else "Kapali")
+    )
+
+    aciklama_ozet = (
+        alt_df.groupby("Tam Aciklama", as_index=False)[["Borc", "Alacak", "Net"]]
+        .sum()
+        .sort_values("Borc", ascending=False)
+        .reset_index(drop=True)
+    )
+
+    return {
+        "satir_sayisi": int(len(alt_df)),
+        "borc": float(alt_df["Borc"].sum()),
+        "alacak": float(alt_df["Alacak"].sum()),
+        "net": float(alt_df["Net"].sum()),
+        "hesap_tablosu": hesap_ozet,
+        "aciklama_tablosu": aciklama_ozet,
+    }
 
 
 def gider_ozeti_hazirla(df: pd.DataFrame, hesap_filtresi: str = "") -> dict:
@@ -197,7 +257,10 @@ def gider_ozeti_hazirla(df: pd.DataFrame, hesap_filtresi: str = "") -> dict:
     ].copy()
 
     if hesap_filtresi:
-        g_df = g_df[g_df["Hesap Kodu"].str.startswith(hesap_filtresi, na=False)].copy()
+        g_df = g_df[
+            g_df["Hesap Kodu"].str.startswith(hesap_filtresi, na=False)
+            | g_df["Ana Hesap"].str.startswith(hesap_filtresi, na=False)
+        ].copy()
 
     if g_df.empty:
         return {"satir_sayisi": 0, "borc": 0.0, "alacak": 0.0, "net": 0.0, "aciklama_tablosu": pd.DataFrame()}
