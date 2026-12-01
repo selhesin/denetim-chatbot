@@ -10,19 +10,22 @@ if "mesajlar" not in st.session_state:
     st.session_state.mesajlar = [
         {
             "role": "assistant",
-            "content": "Merhaba. E-Defter (`.xml`/`.zip`) veya Excel/CSV dosyani yukleyip '770 borc toplami nedir?' ya da 'En yuksek gider aciklamalari hangileri?' gibi sorular sorabilirsin.",
+            "content": "Merhaba. E-Defter (`.xml`/`.zip`) veya Excel/CSV dosyani yukleyip gider ve aciklama sorularini sorabilirsin.",
             "tablo": None,
         }
     ]
 
 with st.sidebar:
-    st.header("Veri ve Model Ayarlari")
+    st.header("Veri ve API Ayarlari")
     yuklenen_dosyalar = st.file_uploader(
         "E-Defter veya Tablo Yukle",
         type=["xml", "zip", "xlsx", "csv"],
         accept_multiple_files=True,
     )
-    api_key = st.text_input("Gemini API Key (Opsiyonel)", type="password")
+    api_key_girdisi = st.text_input(
+        "Gemini API Key (Secrets yoksa buradan gir)",
+        type="password",
+    )
     if st.button("Sohbeti Temizle"):
         st.session_state.mesajlar = st.session_state.mesajlar[:1]
         st.rerun()
@@ -44,19 +47,19 @@ for m in st.session_state.mesajlar:
                 },
             )
 
-kullanici_mesaji = st.chat_input("Sorunu yaz (orn: 770 gider ozeti nedir?)")
-if kullanici_mesaji:
-    st.session_state.mesajlar.append({"role": "user", "content": kullanici_mesaji, "tablo": None})
+soru = st.chat_input("Sorunu yaz (orn: 770 gider ozeti ve dikkat ceken kalemler?)")
+if soru:
+    st.session_state.mesajlar.append({"role": "user", "content": soru, "tablo": None})
     with st.chat_message("user"):
-        st.markdown(kullanici_mesaji)
+        st.markdown(soru)
 
-    yanit_metni, ozet_tablo = sohbet_yaniti_uret(kullanici_mesaji, df_veri, api_key=api_key)
-    st.session_state.mesajlar.append({"role": "assistant", "content": yanit_metni, "tablo": ozet_tablo})
+    yanit, tablo = sohbet_yaniti_uret(soru, df_veri, api_key_girdisi=api_key_girdisi)
+    st.session_state.mesajlar.append({"role": "assistant", "content": yanit, "tablo": tablo})
     with st.chat_message("assistant"):
-        st.markdown(yanit_metni)
-        if isinstance(ozet_tablo, pd.DataFrame) and not ozet_tablo.empty:
+        st.markdown(yanit)
+        if isinstance(tablo, pd.DataFrame) and not tablo.empty:
             st.dataframe(
-                ozet_tablo,
+                tablo,
                 use_container_width=True,
                 hide_index=True,
                 column_config={
